@@ -1,0 +1,1139 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>Image Compiler v0.2.1</title>
+  <style>
+    :root { color-scheme: dark; }
+    body{
+      margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;
+      background:#0b0d10; color:#e9eef6;
+    }
+    header, footer{
+      padding:10px 10px;
+      background:#0f131a;
+      border-bottom:1px solid #1b2230;
+    }
+    footer{ border-top:1px solid #1b2230; border-bottom:none; }
+    .row{ display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+    .spacer{ flex:1; }
+    button, select{
+      background:#151c28; border:1px solid #263248; color:#e9eef6;
+      border-radius:10px; padding:10px 12px; font-size:14px; line-height:1;
+    }
+    button:active{ transform: translateY(1px); }
+    button[disabled]{ opacity:.5; }
+
+    /* Mobile-first: canvas on top, layers below */
+    main{
+      display:flex; flex-direction:column;
+      height: calc(100vh - 110px);
+      height: calc(100dvh - 110px);
+      gap:10px;
+      padding:10px;
+      box-sizing:border-box;
+    }
+    .stageWrap{
+      flex: 1 1 auto;
+      min-height: 220px;
+      border:1px solid #1b2230;
+      border-radius:14px;
+      background:#0f131a;
+      display:grid;
+      place-items:center;
+      overflow:hidden;
+      touch-action:none;
+    }
+    canvas{ display:block; touch-action:none; }
+
+    .layers{
+      flex: 0 0 auto;
+      border:1px solid #1b2230;
+      border-radius:14px;
+      background:#0f131a;
+      overflow:hidden;
+      max-height: 320px;
+      display:flex;
+      flex-direction:column;
+    }
+    .layersHeader{
+      padding:10px;
+      border-bottom:1px solid #1b2230;
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:10px;
+    }
+    .layersList{
+      padding:8px;
+      overflow:auto;
+    }
+
+    .layerRow{
+      display:grid;
+      grid-template-columns: 1fr auto;
+      gap:8px;
+      align-items:center;
+      padding:10px;
+      margin-bottom:8px;
+      border:1px solid #1b2230;
+      border-radius:12px;
+      background:#121826;
+      user-select:none;
+      -webkit-user-select:none;
+    }
+    .layerRow.active{
+      outline:2px solid #3a7bd5;
+      border-color:#3a7bd5;
+    }
+    .layerTitle{
+      min-width:0;
+      display:flex;
+      gap:10px;
+      align-items:center;
+    }
+    .thumb{
+      width:34px;height:34px;border-radius:8px;
+      background:#0b0d10;border:1px solid #1b2230;
+      overflow:hidden; flex:0 0 auto;
+      display:grid; place-items:center;
+    }
+    .thumb img{ width:100%; height:100%; object-fit:cover; display:block; }
+    .name{
+      font-size:13px;
+      white-space:nowrap;
+      overflow:hidden;
+      text-overflow:ellipsis;
+    }
+    .meta{ font-size:12px; opacity:.75; }
+
+    .layerBtns{ display:flex; gap:6px; align-items:center; }
+    .layerBtns button{ padding:8px 9px; border-radius:10px; }
+
+    /* Template modal */
+    .modalBackdrop{
+      position:fixed; inset:0;
+      background: rgba(0,0,0,.55);
+      display:none;
+      place-items:center;
+      padding:16px;
+      z-index:999;
+    }
+    .modal{
+      width:min(560px, 100%);
+      background:#0f131a;
+      border:1px solid #263248;
+      border-radius:16px;
+      padding:14px;
+      box-shadow:0 20px 50px rgba(0,0,0,.5);
+    }
+    .modal h2{ margin:6px 0 10px; font-size:18px; }
+    .groupTitle{ margin:12px 0 6px; font-weight:700; opacity:.9; }
+    .cardBtn{
+      width:100%;
+      text-align:left;
+      padding:12px;
+      border-radius:14px;
+      background:#121826;
+      border:1px solid #1b2230;
+      cursor:pointer;
+      margin-bottom:8px;
+    }
+    .cardBtn strong{ display:block; margin-bottom:6px; }
+    .cardBtn span{ opacity:.8; font-size:13px; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="row">
+    <button id="btnNew">New</button>
+
+    <label style="display:inline-flex;align-items:center;gap:8px;">
+      <button id="btnAdd">Add Image</button>
+      <input id="fileInput" type="file" accept="image/*" multiple hidden />
+    </label>
+
+    <button id="btnDelete" disabled>Delete</button>
+    <button id="btnDuplicate" disabled>Duplicate</button>
+
+    <div class="spacer"></div>
+
+    <label style="display:inline-flex;align-items:center;gap:8px;">
+      <span style="opacity:.85;font-size:13px;">BG</span>
+      <select id="bgMode">
+        <option value="transparent">Transparent</option>
+        <option value="white">White</option>
+        <option value="black">Black</option>
+      </select>
+    </label>
+
+    <button id="btnExport">Export PNG</button>
+  </div>
+</header>
+
+<main>
+  <div class="stageWrap" id="stageWrap">
+    <canvas id="canvas"></canvas>
+  </div>
+
+  <section class="layers">
+    <div class="layersHeader">
+      <div>
+        <div style="font-weight:800;">Layers</div>
+        <div class="meta" id="sceneMeta">v0.2.1</div>
+      </div>
+      <div class="row" style="gap:6px;">
+        <button id="btnToFront" disabled>To Front</button>
+        <button id="btnToBack" disabled>To Back</button>
+      </div>
+    </div>
+    <div class="layersList" id="layersList"></div>
+  </section>
+</main>
+
+<footer>
+  <div class="row">
+    <div class="meta" id="status">v0.2.1 — Tap to select. Drag to move. Pinch/rotate on object to scale+rotate. (View zoom deferred)</div>
+    <div class="spacer"></div>
+    <div class="meta" id="activeInfo"></div>
+  </div>
+</footer>
+
+<!-- Template Picker -->
+<div class="modalBackdrop" id="templateModal">
+  <div class="modal">
+    <h2>Select a scene size</h2>
+    <div class="meta" style="margin-bottom:8px;">Logical size drives export. Scene is auto-fit on load/resize with UI-aware top-biased placement.</div>
+    <div id="templateGrid"></div>
+    <div style="display:flex; justify-content:flex-end; margin-top:10px;">
+      <button id="btnCancelNew" style="display:none;">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+/* ===========================
+   TEMPLATES (common platforms)
+=========================== */
+
+const TEMPLATES = {
+  square: [
+    {
+      id: "sq_512",
+      name: "Square 512 × 512 (Icon / Test)",
+      w: 512,
+      h: 512
+    },
+    {
+      id: "sq_1080",
+      name: "Square 1080 × 1080 (Instagram)",
+      w: 1080,
+      h: 1080
+    },
+    {
+      id: "sq_2048",
+      name: "Square 2048 × 2048 (High-Res)",
+      w: 2048,
+      h: 2048
+    }
+  ],
+
+  portrait: [
+    {
+      id: "pt_test",
+      name: "Portrait 200 × 300 (Dev / Test)",
+      w: 200,
+      h: 300
+    },
+    {
+      id: "pt_story",
+      name: "Portrait 1080 × 1920 (Stories / Reels)",
+      w: 1080,
+      h: 1920
+    },
+    {
+      id: "pt_instagram",
+      name: "Portrait 1080 × 1350 (Instagram Feed)",
+      w: 1080,
+      h: 1350
+    },
+    {
+      id: "pt_tiktok",
+      name: "Portrait 1080 × 1920 (TikTok / Shorts)",
+      w: 1080,
+      h: 1920
+    },
+    {
+      id: "pt_print_5x7",
+      name: "Print 1500 × 2100 (5×7 @300 DPI)",
+      w: 1500,
+      h: 2100
+    },
+    {
+      id: "pt_print_letter",
+      name: "Print 2550 × 3300 (Letter @300 DPI)",
+      w: 2550,
+      h: 3300
+    }
+  ],
+
+  landscape: [
+    {
+      id: "ls_hd",
+      name: "Landscape 1920 × 1080 (HD / YouTube)",
+      w: 1920,
+      h: 1080
+    },
+    {
+      id: "ls_qhd",
+      name: "Landscape 2560 × 1440 (QHD)",
+      w: 2560,
+      h: 1440
+    },
+    {
+      id: "ls_4k",
+      name: "Landscape 3840 × 2160 (4K)",
+      w: 3840,
+      h: 2160
+    },
+    {
+      id: "ls_banner",
+      name: "Landscape 1500 × 500 (Web Banner)",
+      w: 1500,
+      h: 500
+    }
+  ]
+};
+
+  /* ===========================
+     DOM
+  =========================== */
+  const canvas = document.getElementById("canvas");
+  const ctx = canvas.getContext("2d");
+  const stageWrap = document.getElementById("stageWrap");
+
+  const btnNew = document.getElementById("btnNew");
+  const btnAdd = document.getElementById("btnAdd");
+  const fileInput = document.getElementById("fileInput");
+  const btnDelete = document.getElementById("btnDelete");
+  const btnDuplicate = document.getElementById("btnDuplicate");
+  const btnToFront = document.getElementById("btnToFront");
+  const btnToBack = document.getElementById("btnToBack");
+  const btnExport = document.getElementById("btnExport");
+  const bgMode = document.getElementById("bgMode");
+
+  const layersList = document.getElementById("layersList");
+  const sceneMeta = document.getElementById("sceneMeta");
+  const activeInfo = document.getElementById("activeInfo");
+
+  const templateModal = document.getElementById("templateModal");
+  const templateGrid = document.getElementById("templateGrid");
+  const btnCancelNew = document.getElementById("btnCancelNew");
+
+  /* ===========================
+     Helpers
+  =========================== */
+  const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+  const radToDeg = r => r * 180 / Math.PI;
+
+  function uid() {
+    return Math.random().toString(36).slice(2, 10) + "_" + Date.now().toString(36);
+  }
+  function dist(a,b){ return Math.hypot(a.x-b.x, a.y-b.y); }
+  function ang(a,b){ return Math.atan2(b.y-a.y, b.x-a.x); }
+  function rotPoint(px, py, a){
+    const c = Math.cos(a), s = Math.sin(a);
+    return { x: px*c - py*s, y: px*s + py*c };
+  }
+
+  /* ===========================
+     Scene + View
+  =========================== */
+  let scene = null;
+
+  // view is in CSS pixels (not DPR), applied as: screen = view + (scene * zoom)
+  let view = {
+    zoom: 1,
+    x: 0,
+    y: 0
+  };
+
+  // gesture pointers stored in scene coords (logical units)
+  const pointers = new Map(); // pointerId -> {x,y} in scene coords
+  let gesture = null;
+
+  function makeScene(w,h){
+    return {
+      version: "0.2.1",
+      width: w,
+      height: h,
+      background: { mode: "transparent" }, // transparent | white | black
+      objects: [], // back->front
+      activeObjectId: null,
+      metadata: { createdAt: Date.now(), modifiedAt: Date.now() }
+    };
+  }
+
+  function getActive(){
+    if (!scene?.activeObjectId) return null;
+    return scene.objects.find(o => o.id === scene.activeObjectId) || null;
+  }
+
+  function setActive(id){
+    scene.activeObjectId = id;
+    scene.metadata.modifiedAt = Date.now();
+    refreshLayerList();
+    render();
+  }
+
+  function clearActive(){
+    scene.activeObjectId = null;
+    scene.metadata.modifiedAt = Date.now();
+    refreshLayerList();
+    render();
+  }
+
+  /* ===========================
+     Canvas setup (DPR)
+  =========================== */
+  let dpr = window.devicePixelRatio || 1;
+
+  function resizeCanvasToWrap(){
+    dpr = window.devicePixelRatio || 1;
+    const rect = stageWrap.getBoundingClientRect();
+
+    canvas.style.width = rect.width + "px";
+    canvas.style.height = rect.height + "px";
+    canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+    canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+
+    // draw in CSS pixels
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+  }
+
+  // UI-aware fit: top-biased, with margins, and orientation heuristics.
+  function fitView(){
+    const rect = stageWrap.getBoundingClientRect();
+    const margin = 16;
+
+    const availW = rect.width - margin*2;
+    const availH = rect.height - margin*2;
+
+    const isLandscape = scene.width > scene.height;
+
+    let zoom;
+    if (isLandscape) {
+      // width-fit with margins
+      zoom = availW / scene.width;
+    } else {
+      // portrait: conserve UI feel, use fraction of available height
+      // (tunable dial; not locked)
+      zoom = (availH * 0.75) / scene.height;
+    }
+
+    // Safety clamp (prevents insane scales if viewport tiny)
+    zoom = clamp(zoom, 0.05, 10);
+
+    // center horizontally, top-biased vertically
+    const sceneWpx = scene.width * zoom;
+    const sceneHpx = scene.height * zoom;
+
+    view.zoom = zoom;
+    view.x = (rect.width - sceneWpx) / 2;     // centered horizontally
+    view.y = margin;                          // top-biased
+  }
+
+  function onResize(){
+    if (!scene) return;
+    resizeCanvasToWrap();
+    fitView();         // always refit (as requested)
+    render();
+  }
+  window.addEventListener("resize", onResize);
+
+  /* ===========================
+     Rendering
+  =========================== */
+  function render(){
+    if (!scene) return;
+
+    const rect = stageWrap.getBoundingClientRect();
+
+    // clear full canvas (CSS px)
+    ctx.clearRect(0,0,rect.width, rect.height);
+
+    // background fill under everything
+    if (scene.background.mode === "white"){
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(view.x, view.y, scene.width*view.zoom, scene.height*view.zoom);
+    } else if (scene.background.mode === "black"){
+      ctx.fillStyle = "#000000";
+      ctx.fillRect(view.x, view.y, scene.width*view.zoom, scene.height*view.zoom);
+    }
+
+    // draw scene objects (clipped by canvas naturally)
+    ctx.save();
+    ctx.translate(view.x, view.y);
+    ctx.scale(view.zoom, view.zoom);
+
+    for (const obj of scene.objects) drawObject(obj);
+
+    // selection overlay for active object
+    const a = getActive();
+    if (a) drawSelection(a);
+
+    ctx.restore();
+
+    // project bounds border ABOVE objects, never exported
+    ctx.save();
+    ctx.strokeStyle = "rgba(200,200,200,0.8)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(view.x, view.y, scene.width*view.zoom, scene.height*view.zoom);
+    ctx.restore();
+
+    refreshHUD();
+  }
+
+  function drawObject(obj){
+    if (!obj._img) return;
+    ctx.save();
+    ctx.globalAlpha = clamp(obj.opacity ?? 1, 0, 1);
+    ctx.translate(obj.transform.x, obj.transform.y);
+    ctx.rotate(obj.transform.rotation);
+
+    // NOTE: scaleX/scaleY can be negative (mirroring)
+    ctx.scale(obj.transform.scaleX, obj.transform.scaleY);
+
+    // draw centered using intrinsic size
+    ctx.drawImage(obj._img, -obj.size.width/2, -obj.size.height/2, obj.size.width, obj.size.height);
+    ctx.restore();
+  }
+
+  function drawSelection(obj){
+    // Draw OBB outline in object local rotated space, but using abs scale to get correct extents.
+    const w = obj.size.width * Math.abs(obj.transform.scaleX);
+    const h = obj.size.height * Math.abs(obj.transform.scaleY);
+
+    ctx.save();
+    ctx.translate(obj.transform.x, obj.transform.y);
+    ctx.rotate(obj.transform.rotation);
+
+    ctx.strokeStyle = "rgba(58,123,213,0.95)";
+    ctx.lineWidth = 2 / view.zoom; // keep consistent thickness in screen space
+    ctx.strokeRect(-w/2, -h/2, w, h);
+
+    // handles
+    const r = 6 / view.zoom;
+    const corners = [
+      {x:-w/2, y:-h/2},{x:w/2, y:-h/2},{x:w/2, y:h/2},{x:-w/2, y:h/2}
+    ];
+    ctx.fillStyle = "rgba(58,123,213,0.95)";
+    for (const c of corners){
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, r, 0, Math.PI*2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  function refreshHUD(){
+    if (!scene) return;
+    const mod = new Date(scene.metadata.modifiedAt);
+    sceneMeta.textContent = `${scene.width}×${scene.height} · layers:${scene.objects.length} · modified:${mod.toLocaleString()} · v0.2.1`;
+
+    const a = getActive();
+    if (!a) {
+      activeInfo.textContent = "No selection";
+      btnDelete.disabled = true;
+      btnDuplicate.disabled = true;
+      btnToFront.disabled = true;
+      btnToBack.disabled = true;
+    } else {
+      activeInfo.textContent =
+        `Selected: ${a.name || a.id} · locked:${a.locked ? "yes":"no"} · sx:${a.transform.scaleX.toFixed(2)} sy:${a.transform.scaleY.toFixed(2)} · r:${radToDeg(a.transform.rotation).toFixed(0)}°`;
+      btnDelete.disabled = false;
+      btnDuplicate.disabled = false;
+      btnToFront.disabled = false;
+      btnToBack.disabled = false;
+    }
+  }
+
+  /* ===========================
+     Hit-testing (OBB)
+     - coordinates in SCENE space
+  =========================== */
+  function hitTestOBB(obj, px, py){
+    if (!obj._img) return false;
+
+    // translate into object space
+    const dx = px - obj.transform.x;
+    const dy = py - obj.transform.y;
+
+    // inverse rotate
+    const inv = rotPoint(dx, dy, -obj.transform.rotation);
+
+    // inverse scale (scale can be negative; division handles that)
+    const lx = inv.x / obj.transform.scaleX;
+    const ly = inv.y / obj.transform.scaleY;
+
+    const hw = obj.size.width / 2;
+    const hh = obj.size.height / 2;
+
+    return (lx >= -hw && lx <= hw && ly >= -hh && ly <= hh);
+  }
+
+  // topmost unlocked object wins (objects array back->front)
+  function pickObject(px, py){
+    for (let i = scene.objects.length - 1; i >= 0; i--){
+      const obj = scene.objects[i];
+      if (obj.locked) continue; // locked = cannot be selected or manipulated
+      if (hitTestOBB(obj, px, py)) return obj;
+    }
+    return null;
+  }
+
+  /* ===========================
+     Pointer mapping
+     client -> STAGE CSS px -> SCENE logical
+  =========================== */
+  function clientToScene(clientX, clientY){
+    const rect = canvas.getBoundingClientRect();
+    const sx = clientX - rect.left; // CSS px
+    const sy = clientY - rect.top;  // CSS px
+
+    // convert screen px into scene coords via view transform
+    const x = (sx - view.x) / view.zoom;
+    const y = (sy - view.y) / view.zoom;
+    return { x, y };
+  }
+
+  /* ===========================
+     Gestures (object-only for v0.2.1)
+     - view zoom intentionally deferred
+     Rules:
+       - 1 pointer: drag active object (if unlocked)
+       - 2 pointers: pinch/rotate active object (if unlocked AND gesture started on it)
+       - pinch on empty does nothing (for now)
+  =========================== */
+  function beginGesture(){
+    const a = getActive();
+    if (!a || a.locked) { gesture = null; return; }
+
+    const pts = Array.from(pointers.values());
+    if (pts.length === 1){
+      gesture = {
+        kind: "drag",
+        start: { ...pts[0] },
+        objStart: { ...a.transform }
+      };
+    } else if (pts.length >= 2){
+      const p0 = pts[0], p1 = pts[1];
+      const mid = { x:(p0.x+p1.x)/2, y:(p0.y+p1.y)/2 };
+      gesture = {
+        kind: "pinch",
+        startMid: mid,
+        startDist: dist(p0,p1),
+        startAng: ang(p0,p1),
+        objStart: { ...a.transform }
+      };
+    }
+  }
+
+  function updateGesture(){
+    const a = getActive();
+    if (!a || a.locked || !gesture) return;
+
+    const pts = Array.from(pointers.values());
+    if (gesture.kind === "drag" && pts.length === 1){
+      const p = pts[0];
+      const dx = p.x - gesture.start.x;
+      const dy = p.y - gesture.start.y;
+      a.transform.x = gesture.objStart.x + dx;
+      a.transform.y = gesture.objStart.y + dy;
+      scene.metadata.modifiedAt = Date.now();
+      render();
+    } else if (gesture.kind === "pinch" && pts.length >= 2){
+      const p0 = pts[0], p1 = pts[1];
+      const mid = { x:(p0.x+p1.x)/2, y:(p0.y+p1.y)/2 };
+      const d = dist(p0,p1);
+      const aAng = ang(p0,p1);
+
+      const ratio = (gesture.startDist > 0) ? (d / gesture.startDist) : 1;
+
+      // center-preserving scale with signed axes retained
+      const sxSign = Math.sign(gesture.objStart.scaleX) || 1;
+      const sySign = Math.sign(gesture.objStart.scaleY) || 1;
+
+      a.transform.x = gesture.objStart.x + (mid.x - gesture.startMid.x);
+      a.transform.y = gesture.objStart.y + (mid.y - gesture.startMid.y);
+
+      a.transform.scaleX = clamp(Math.abs(gesture.objStart.scaleX) * ratio, 0.02, 50) * sxSign;
+      a.transform.scaleY = clamp(Math.abs(gesture.objStart.scaleY) * ratio, 0.02, 50) * sySign;
+
+      a.transform.rotation = gesture.objStart.rotation + (aAng - gesture.startAng);
+
+      scene.metadata.modifiedAt = Date.now();
+      render();
+    } else {
+      // pointer count changed; re-baseline
+      beginGesture();
+    }
+  }
+
+  function endGestureIfNone(){
+    if (pointers.size === 0) gesture = null;
+  }
+
+  canvas.addEventListener("pointerdown", (e) => {
+    if (!scene) return;
+    canvas.setPointerCapture(e.pointerId);
+
+    const p = clientToScene(e.clientX, e.clientY);
+    pointers.set(e.pointerId, p);
+
+    // selection on first pointer only
+    if (pointers.size === 1){
+      const picked = pickObject(p.x, p.y);
+      if (picked) setActive(picked.id);
+      else clearActive();
+    }
+
+    // Only start gesture if active exists AND this pointerdown began on the active object
+    // (prevents pinching somewhere else from moving selected object unexpectedly)
+    const a = getActive();
+    if (a && !a.locked && hitTestOBB(a, p.x, p.y)) beginGesture();
+    else gesture = null;
+  });
+
+  canvas.addEventListener("pointermove", (e) => {
+    if (!scene) return;
+    if (!pointers.has(e.pointerId)) return;
+
+    const p = clientToScene(e.clientX, e.clientY);
+    pointers.set(e.pointerId, p);
+    if (gesture) updateGesture();
+  });
+
+  function pointerUpOrCancel(e){
+    if (!scene) return;
+    pointers.delete(e.pointerId);
+    if (pointers.size > 0) beginGesture();
+    else endGestureIfNone();
+  }
+  canvas.addEventListener("pointerup", pointerUpOrCancel);
+  canvas.addEventListener("pointercancel", pointerUpOrCancel);
+
+  // prevent page scroll during interaction
+  stageWrap.addEventListener("touchstart", (e) => e.preventDefault(), { passive:false });
+  stageWrap.addEventListener("touchmove", (e) => e.preventDefault(), { passive:false });
+
+  /* ===========================
+     Layers UI
+     - Display topmost first (reverse view)
+     - Drag to reorder (maps to underlying array)
+     - Lock: must unlock before any action; locking clears active to ease selecting
+     - Mirror buttons in list: apply only to ACTIVE + UNLOCKED
+  =========================== */
+  function refreshLayerList(){
+    if (!scene) return;
+    layersList.innerHTML = "";
+
+    // display: topmost first (front->back)
+    for (let i = scene.objects.length - 1; i >= 0; i--){
+      const obj = scene.objects[i];
+      const row = document.createElement("div");
+      row.className = "layerRow" + (obj.id === scene.activeObjectId ? " active" : "");
+      row.draggable = true;
+      row.dataset.idx = String(i);
+
+      const title = document.createElement("div");
+      title.className = "layerTitle";
+
+      const thumb = document.createElement("div");
+      thumb.className = "thumb";
+      const img = document.createElement("img");
+      img.alt = "";
+      img.src = obj._thumbUrl || obj.source.ref;
+      thumb.appendChild(img);
+
+      const labelWrap = document.createElement("div");
+      labelWrap.style.minWidth = "0";
+      const name = document.createElement("div");
+      name.className = "name";
+      name.textContent = obj.name || "Image";
+      const meta = document.createElement("div");
+      meta.className = "meta";
+      meta.textContent = `x:${obj.transform.x.toFixed(0)} y:${obj.transform.y.toFixed(0)} · sx:${obj.transform.scaleX.toFixed(2)} sy:${obj.transform.scaleY.toFixed(2)} · r:${radToDeg(obj.transform.rotation).toFixed(0)}°`;
+      labelWrap.appendChild(name);
+      labelWrap.appendChild(meta);
+
+      title.appendChild(thumb);
+      title.appendChild(labelWrap);
+
+      const btns = document.createElement("div");
+      btns.className = "layerBtns";
+
+      const lockBtn = document.createElement("button");
+      lockBtn.textContent = obj.locked ? "🔒" : "🔓";
+      lockBtn.title = obj.locked ? "Locked (tap to unlock)" : "Unlocked (tap to lock)";
+      lockBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        obj.locked = !obj.locked;
+
+        // If we lock the active object, clear selection to make picking under it easier.
+        if (obj.locked && obj.id === scene.activeObjectId) {
+          scene.activeObjectId = null;
+        }
+        scene.metadata.modifiedAt = Date.now();
+        refreshLayerList();
+        render();
+      });
+
+      const flipH = document.createElement("button");
+      flipH.textContent = "⇋";
+      flipH.title = "Mirror Horizontal";
+      flipH.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        // Must be active + unlocked
+        if (obj.id !== scene.activeObjectId) return;
+        if (obj.locked) return;
+        obj.transform.scaleX *= -1;
+        scene.metadata.modifiedAt = Date.now();
+        refreshLayerList();
+        render();
+      });
+
+      const flipV = document.createElement("button");
+      flipV.textContent = "⇵";
+      flipV.title = "Mirror Vertical";
+      flipV.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        if (obj.id !== scene.activeObjectId) return;
+        if (obj.locked) return;
+        obj.transform.scaleY *= -1;
+        scene.metadata.modifiedAt = Date.now();
+        refreshLayerList();
+        render();
+      });
+
+      btns.appendChild(lockBtn);
+      btns.appendChild(flipH);
+      btns.appendChild(flipV);
+
+      row.appendChild(title);
+      row.appendChild(btns);
+
+      // Click selects only if unlocked (locked must be unlocked before doing anything)
+      row.addEventListener("click", () => {
+        if (obj.locked) return;
+        setActive(obj.id);
+      });
+
+      // Drag reorder (topmost-first list)
+      row.addEventListener("dragstart", (ev) => {
+        ev.dataTransfer.setData("text/plain", row.dataset.idx);
+        ev.dataTransfer.effectAllowed = "move";
+      });
+      row.addEventListener("dragover", (ev) => {
+        ev.preventDefault();
+        ev.dataTransfer.dropEffect = "move";
+      });
+      row.addEventListener("drop", (ev) => {
+        ev.preventDefault();
+        const fromIdxStr = ev.dataTransfer.getData("text/plain");
+        const toIdxStr = row.dataset.idx;
+        const fromIdx = parseInt(fromIdxStr, 10);
+        const toIdx = parseInt(toIdxStr, 10);
+        if (Number.isNaN(fromIdx) || Number.isNaN(toIdx)) return;
+        reorderByArrayIndex(fromIdx, toIdx);
+      });
+
+      layersList.appendChild(row);
+    }
+
+    // enable/disable controls
+    const hasActive = !!getActive();
+    btnDelete.disabled = !hasActive;
+    btnDuplicate.disabled = !hasActive;
+    btnToFront.disabled = !hasActive;
+    btnToBack.disabled = !hasActive;
+  }
+
+  function reorderByArrayIndex(fromIdx, toIdx){
+    if (fromIdx === toIdx) return;
+    if (fromIdx < 0 || toIdx < 0) return;
+    if (fromIdx >= scene.objects.length || toIdx >= scene.objects.length) return;
+
+    const [moved] = scene.objects.splice(fromIdx, 1);
+    const insertIdx = (fromIdx < toIdx) ? (toIdx - 1) : toIdx;
+    scene.objects.splice(insertIdx, 0, moved);
+
+    scene.metadata.modifiedAt = Date.now();
+    refreshLayerList();
+    render();
+  }
+
+  function moveActiveToFront(){
+    const a = getActive(); if (!a) return;
+    const idx = scene.objects.findIndex(o => o.id === a.id);
+    if (idx < 0) return;
+    scene.objects.splice(idx, 1);
+    scene.objects.push(a);
+    scene.metadata.modifiedAt = Date.now();
+    refreshLayerList();
+    render();
+  }
+  function moveActiveToBack(){
+    const a = getActive(); if (!a) return;
+    const idx = scene.objects.findIndex(o => o.id === a.id);
+    if (idx < 0) return;
+    scene.objects.splice(idx, 1);
+    scene.objects.unshift(a);
+    scene.metadata.modifiedAt = Date.now();
+    refreshLayerList();
+    render();
+  }
+  btnToFront.addEventListener("click", moveActiveToFront);
+  btnToBack.addEventListener("click", moveActiveToBack);
+
+  /* ===========================
+     Add images
+  =========================== */
+  btnAdd.addEventListener("click", () => fileInput.click());
+
+  fileInput.addEventListener("change", async (e) => {
+    if (!scene) return;
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+
+    for (const f of files){
+      await addImageFileAsObject(f);
+    }
+
+    e.target.value = "";
+    scene.metadata.modifiedAt = Date.now();
+    refreshLayerList();
+    render();
+  });
+
+  function loadImage(src){
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = reject;
+      img.src = src;
+    });
+  }
+
+  async function makeThumbUrl(img){
+    const size = 64;
+    const off = document.createElement("canvas");
+    off.width = size; off.height = size;
+    const c = off.getContext("2d");
+    const scale = Math.min(size / img.naturalWidth, size / img.naturalHeight);
+    const w = img.naturalWidth * scale;
+    const h = img.naturalHeight * scale;
+    const x = (size - w)/2;
+    const y = (size - h)/2;
+    c.clearRect(0,0,size,size);
+    c.drawImage(img, x, y, w, h);
+    return off.toDataURL("image/webp", 0.7);
+  }
+
+  async function addImageFileAsObject(file){
+    const url = URL.createObjectURL(file);
+    const img = await loadImage(url);
+
+    // Start centered; fit roughly inside scene
+    const fit = Math.min(scene.width / img.naturalWidth, scene.height / img.naturalHeight);
+    const startScale = clamp(fit, 0.02, 50);
+
+    const obj = {
+      id: uid(),
+      type: "image",
+      name: file.name,
+      source: { kind: "blob", ref: url },
+      transform: {
+        x: scene.width / 2,
+        y: scene.height / 2,
+        scaleX: startScale,
+        scaleY: startScale,
+        rotation: 0
+      },
+      size: { width: img.naturalWidth, height: img.naturalHeight },
+      opacity: 1,
+      locked: false,
+      _img: img,
+      _thumbUrl: await makeThumbUrl(img)
+    };
+
+    scene.objects.push(obj);
+    setActive(obj.id);
+  }
+
+  /* ===========================
+     Delete / Duplicate
+  =========================== */
+  btnDelete.addEventListener("click", () => {
+    const a = getActive(); if (!a) return;
+    const idx = scene.objects.findIndex(o => o.id === a.id);
+    if (idx >= 0) scene.objects.splice(idx, 1);
+    scene.activeObjectId = null;
+    scene.metadata.modifiedAt = Date.now();
+    refreshLayerList();
+    render();
+  });
+
+  btnDuplicate.addEventListener("click", () => {
+    const a = getActive(); if (!a) return;
+    if (a.locked) return;
+
+    const copy = {
+      id: uid(),
+      type: a.type,
+      name: (a.name || "Image") + " (copy)",
+      source: a.source,
+      transform: {
+        x: a.transform.x + 10,
+        y: a.transform.y + 10,
+        scaleX: a.transform.scaleX,
+        scaleY: a.transform.scaleY,
+        rotation: a.transform.rotation
+      },
+      size: { ...a.size },
+      opacity: a.opacity,
+      locked: false,
+      _img: a._img,
+      _thumbUrl: a._thumbUrl
+    };
+
+    scene.objects.push(copy);
+    setActive(copy.id);
+    scene.metadata.modifiedAt = Date.now();
+    refreshLayerList();
+    render();
+  });
+
+  /* ===========================
+     Background mode
+  =========================== */
+  bgMode.addEventListener("change", () => {
+    if (!scene) return;
+    scene.background.mode = bgMode.value;
+    scene.metadata.modifiedAt = Date.now();
+    render();
+  });
+
+  /* ===========================
+     Export (no border)
+  =========================== */
+  btnExport.addEventListener("click", () => {
+    if (!scene) return;
+
+    const out = document.createElement("canvas");
+    out.width = scene.width;
+    out.height = scene.height;
+    const octx = out.getContext("2d");
+
+    // background fill
+    if (scene.background.mode === "white"){
+      octx.fillStyle = "#ffffff";
+      octx.fillRect(0,0,scene.width,scene.height);
+    } else if (scene.background.mode === "black"){
+      octx.fillStyle = "#000000";
+      octx.fillRect(0,0,scene.width,scene.height);
+    } // transparent otherwise
+
+    for (const obj of scene.objects){
+      if (!obj._img) continue;
+      octx.save();
+      octx.globalAlpha = clamp(obj.opacity ?? 1, 0, 1);
+      octx.translate(obj.transform.x, obj.transform.y);
+      octx.rotate(obj.transform.rotation);
+      octx.scale(obj.transform.scaleX, obj.transform.scaleY);
+      octx.drawImage(obj._img, -obj.size.width/2, -obj.size.height/2, obj.size.width, obj.size.height);
+      octx.restore();
+    }
+
+    out.toBlob((blob) => {
+      if (!blob) return;
+      const a = document.createElement("a");
+      const url = URL.createObjectURL(blob);
+      a.href = url;
+      a.download = "composition.png";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    }, "image/png");
+  });
+
+  /* ===========================
+     Template Picker
+  =========================== */
+  function showTemplatePicker({ cancellable }){
+    templateGrid.innerHTML = "";
+    btnCancelNew.style.display = cancellable ? "inline-block" : "none";
+
+    const order = ["square","portrait","landscape"];
+    for (const group of order){
+      const title = document.createElement("div");
+      title.className = "groupTitle";
+      title.textContent = group.toUpperCase();
+      templateGrid.appendChild(title);
+
+      for (const t of TEMPLATES[group]){
+        const btn = document.createElement("button");
+        btn.className = "cardBtn";
+        btn.innerHTML = `<strong>${t.name}</strong><span>${t.w} × ${t.h} logical · exports exactly this size</span>`;
+        btn.addEventListener("click", () => {
+          createNewScene(t.w, t.h);
+          hideTemplatePicker();
+        });
+        templateGrid.appendChild(btn);
+      }
+    }
+
+    templateModal.style.display = "grid";
+  }
+
+  function hideTemplatePicker(){
+    templateModal.style.display = "none";
+  }
+
+  btnCancelNew.addEventListener("click", hideTemplatePicker);
+  btnNew.addEventListener("click", () => showTemplatePicker({ cancellable:true }));
+
+  function createNewScene(w,h){
+    // revoke blob URLs from previous scene (best effort cleanup)
+    if (scene){
+      for (const o of scene.objects){
+        if (o.source?.kind === "blob" && typeof o.source.ref === "string" && o.source.ref.startsWith("blob:")){
+          try { URL.revokeObjectURL(o.source.ref); } catch {}
+        }
+      }
+    }
+
+    scene = makeScene(w,h);
+    bgMode.value = "transparent";
+    scene.background.mode = "transparent";
+
+    resizeCanvasToWrap();
+    fitView();
+    refreshLayerList();
+    render();
+  }
+
+  /* ===========================
+     Boot
+  =========================== */
+  showTemplatePicker({ cancellable:false });
+})();
+</script>
+
+</body>
+</html>
